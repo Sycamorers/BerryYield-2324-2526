@@ -564,7 +564,6 @@ def main():
     parser.add_argument("--analysis", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--word-template", type=Path, required=True)
-    parser.add_argument("--slides-template", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     raw = frame(args.analysis, "benchmark_metrics")
@@ -581,7 +580,7 @@ def main():
     matched, _ = paired_roundness(ablation)
     workbook(args.analysis, args.out / "BerryYield_Full_Model_Comparison_2026-12-02.xlsx", matched)
     ranks = frame(args.analysis, "rankings")
-    build_slides(args.slides_template, args.out / "BerryYield_Meeting_2026-12-02.pptx",
+    build_slides(args.out / "BerryYield_Meeting_2026-12-02.pptx",
                  primary, ranks, deployment, matched)
 
 

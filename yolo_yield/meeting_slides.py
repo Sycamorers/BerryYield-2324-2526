@@ -1,6 +1,4 @@
-"""Adapt the supplied laboratory slide template to the meeting conclusions."""
-
-from copy import deepcopy
+"""Build editable meeting slides from the benchmark results."""
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -13,23 +11,12 @@ PALE_BLUE = RGBColor.from_string("E8F0F5")
 WHITE = RGBColor.from_string("FFFFFF")
 
 
-def set_title(shape, text):
-    frame = shape.text_frame
-    first = frame.paragraphs[0]
-    if first.runs:
-        first.runs[0].text = text
-        for run in first.runs[1:]:
-            run.text = ""
-    else:
-        first.add_run().text = text
-    for paragraph in frame.paragraphs[1:]:
-        frame._txBody.remove(paragraph._p)
-
-
-def textbox(slide, text, x, y, w, h, size=22, bold=False):
+def textbox(slide, text, x, y, w, h, size=22, bold=False, centered=False):
     box = slide.shapes.add_textbox(*(Inches(v) for v in (x, y, w, h)))
     box.text_frame.word_wrap = True
     p = box.text_frame.paragraphs[0]
+    if centered:
+        p.alignment = PP_ALIGN.CENTER
     run = p.add_run()
     run.text = text
     run.font.name, run.font.size, run.font.bold = TYPEFACE, Pt(size), bold
@@ -56,24 +43,21 @@ def table(slide, headers, rows, widths, top):
             run.font.color.rgb = WHITE if i == 0 else BLUE
 
 
-def build_slides(template, output, primary, ranks, deployment, matched):
-    prs = Presentation(template)
-    if len(prs.slides) != 4:
-        raise ValueError("Expected the four-slide laboratory template")
-    cover, results, ablation, _ = prs.slides
-    prs.core_properties.title = "Strawberry yield prediction from YOLO counts"
+def build_slides(output, primary, ranks, deployment, matched):
+    prs = Presentation()
+    prs.slide_width = Inches(13 + 1 / 3)
+    prs.slide_height = Inches(7.5)
+    blank = prs.slide_layouts[6]
+    cover = prs.slides.add_slide(blank)
+    results = prs.slides.add_slide(blank)
+    ablation = prs.slides.add_slide(blank)
+    title = "Strawberry yield prediction from YOLO counts"
+    prs.core_properties.title = title
     prs.core_properties.author = "Jing"
-    set_title(cover.shapes[0], "Strawberry yield prediction from YOLO counts")
-    presenter = cover.shapes[1]
-    presenter.text_frame.clear()
-    paragraph = presenter.text_frame.paragraphs[0]
-    paragraph.alignment = PP_ALIGN.CENTER
-    run = paragraph.add_run()
-    run.text = "Jing (Zijing) Huang  ·  December 2, 2026"
-    run.font.name, run.font.size = TYPEFACE, Pt(21)
+    textbox(cover, title, .65, 2.7, 12.0, .85, 36, centered=True)
+    textbox(cover, "December 2, 2026", .65, 3.75, 12.0, .55, 21, centered=True)
 
-    title, connector = results.shapes[0], results.shapes[1]
-    set_title(title, "Main findings")
+    textbox(results, "Main findings", .54, .20, 12, .65, 26, True)
     textbox(results, "Yield per harvest in g/m². 2324 values divided by two.", .58, .98, 12, .55)
     top = ranks[ranks["dataset"].eq("YOLO available")].iloc[0]
     textbox(results, f"{top['model']} ranked first across the historical YOLO-only comparisons.",
@@ -94,14 +78,7 @@ def build_slides(template, output, primary, ranks, deployment, matched):
         takeaway = f"Frozen late-season forecasts beat the median in {len(better)} of three leads."
     textbox(results, takeaway, .58, 5.60, 11.7, .73, 21)
 
-    for shape in list(ablation.shapes):
-        element = shape.element
-        element.getparent().remove(element)
-    for relid, rel in list(ablation.part.rels.items()):
-        if rel.reltype.endswith("/image"):
-            ablation.part.drop_rel(relid)
-    ablation.shapes._spTree.append(deepcopy(connector.element))
-    textbox(ablation, "Does roundness improve the forecast?", .54, .17, 12, .6, 24, True)
+    textbox(ablation, "Does roundness improve the forecast?", .54, .20, 12, .65, 26, True)
     textbox(ablation, "Lag random forest  ·  2324 → 2526  ·  Same test plots",
             .58, 1.05, 12, .6, 23)
     fixed = matched[matched["scenario"].eq("2324_to_2526") & matched["model"].eq("Lag random forest")]
@@ -115,8 +92,4 @@ def build_slides(template, output, primary, ranks, deployment, matched):
             .58, 5.15, 11.8, .65, 22, True)
     textbox(ablation, f"Median change across all comparisons was {matched['delta'].median():+.2f} g/m².",
             .58, 5.86, 11.8, .55, 21)
-    for slide in prs.slides:
-        for relid, rel in list(slide.part.rels.items()):
-            if rel.reltype.endswith(("/notesSlide", "/comments")):
-                slide.part.drop_rel(relid)
     prs.save(output)

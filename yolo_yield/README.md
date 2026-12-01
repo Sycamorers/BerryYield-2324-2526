@@ -82,8 +82,8 @@ also divided by the reference area for the trait ablation. Roundness is
 dimensionless.
 
 Run from the repository root with the pinned scientific environment. The
-supplied Word and PowerPoint templates are used when generating the meeting
-files. LibreOffice can export the resulting Word document to PDF.
+supplied Word template is used for the report. The slides use editable PowerPoint
+text and tables. LibreOffice can export the Word document to PDF.
 
 ```bash
 python -m pip install -r yolo_yield/scientific_requirements.txt
@@ -92,7 +92,7 @@ python -m yolo_yield.deployment --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.november_protocol --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.roundness --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.scientific_report --analysis analysis/yolo_yield_20261202 --out report \
-  --word-template /path/to/report-template.docx --slides-template /path/to/meeting-template.pptx
+  --word-template /path/to/report-template.docx
 python -m yolo_yield.deployment --counts analysis/yolo_recount_2526/yolo_counts_2526.csv \
   --models analysis/yolo_yield_20261202/deployment/models --forecast forecasts.csv
 ```

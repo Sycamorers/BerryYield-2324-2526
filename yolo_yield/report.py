@@ -188,7 +188,7 @@ def build_slides(metrics, figure, out):
         slide_text(page, title, .75, .92, 11.85, .8, 33, INK, True)
         return page
 
-    page = slide(TITLE, "BERRYYIELD   /   DECEMBER 2, 2026")
+    page = slide("YOLO strawberry yield forecasts", "BERRYYIELD   /   DECEMBER 2, 2026")
     slide_text(page, "7-, 14-, and 21-day forecasts for one strawberry harvest",
                .75, 1.92, 11.8, .75, 23)
     slide_text(page, f"2324  ·  Divide YOLO counts and harvest weight by two\n"
@@ -202,8 +202,8 @@ def build_slides(metrics, figure, out):
         slide_text(page, f"{row.horizon_days} days", .75, y, 1.85, .55, 23, TEAL, True)
         slide_text(page, model_label(row.candidate), 2.7, y, 7.0, .55, 23)
         slide_text(page, f"2324 weight  {row.old_season_weight:g}", 9.85, y, 2.8, .55, 18, MUTED)
-    slide_text(page, "All rankings used earlier completed harvests. The evaluation models "
-               "were frozen before the February 9 and 16, 2026 forecast dates.",
+    slide_text(page, "Training used earlier completed harvests. Models were frozen before "
+               "February 9 and tested on the February 9 and 16, 2026 scans.",
                .75, 5.68, 11.4, 1.05, 19)
 
     page = slide("Late-season forecast errors", "2526 HOLDOUT   /   80 PLOT–HARVEST PAIRS PER LEAD")

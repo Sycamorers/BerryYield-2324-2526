@@ -24,6 +24,7 @@ python -m pip install -r yolo_yield/scientific_requirements.txt
 python -m yolo_yield.benchmark --out analysis/yolo_yield_20261202 --workers 8
 python -m yolo_yield.roundness --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.algorithm_comparison train --analysis analysis/yolo_yield_20261202
+python -m yolo_yield.current_roundness --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.scientific_report --analysis analysis/yolo_yield_20261202 --out report \
   --word-template /path/to/report-template.docx
 ```

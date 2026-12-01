@@ -223,7 +223,12 @@ def report(template, destination, results, figures):
            f"{results.roundness_delta:+.2f} {UNIT}. "
            "The effect changed with test season, horizon, and algorithm. These comparisons share "
            "harvest dates. Given the small median change and inconsistent gains, the proposed "
-           "model uses the four YOLO count stages. The workbook contains the full paired results.")
+           "model uses the four YOLO count stages.")
+    paired = results.read("roundness_comparison_overall").set_index("model").loc[proposed]
+    r.body(f"In a paired repeat under the current comparison protocol, adding roundness changed "
+           f"{proposed} mean MAE by {paired.validation_mae_g_m2_delta:+.2f} {UNIT} in rolling validation "
+           f"and {paired.test_mae_g_m2_delta:+.2f} {UNIT} in the late test. "
+           "The workbook reports errors for both feature sets by algorithm and lead.")
 
     r.page("2. Matched algorithm comparison")
     r.body("Every algorithm receives the same four YOLO stage counts for the current and up to two "
@@ -320,6 +325,8 @@ def workbook(results, path):
         "Harvest periods": "harvest_phase_metrics",
         "Late test predictions": "late_test_predictions",
         "Training and test IDs": "fold_audit",
+        "Roundness by lead": "roundness_comparison_by_lead",
+        "Roundness overall": "roundness_comparison_overall",
     }
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         for name, file in sources.items():

@@ -66,3 +66,39 @@ export additionally uses LibreOffice.
 python -m pip install python-docx==1.2.0 python-pptx==1.0.2 matplotlib==3.8.3
 python -m yolo_yield.report --analysis analysis/yolo_yield_20261201 --out report
 ```
+
+## Full December 2 scientific comparison
+
+The [December 2 release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
+contains the scientific report, short meeting slides, full comparison workbook,
+prediction-level data, and selected forecasts. It repeats the 12 November
+learned models, adds Huber, Extra trees, absolute-loss boosting, and Tweedie,
+and includes three constant baselines. The grid crosses both season
+transfer directions, rolling within-season evaluation, 7/14/21-day leads,
+and early/middle/late harvest periods. Roundness and other canopy features are
+tested on matched samples. The two sources of counts in the historical study
+are represented here by the YOLO detector outputs. Canopy pixel totals are
+also divided by the reference area for the trait ablation. Roundness is
+dimensionless.
+
+Run from the repository root with the pinned scientific environment. The
+supplied Word and PowerPoint templates are used when generating the meeting
+files. LibreOffice can export the resulting Word document to PDF.
+
+```bash
+python -m pip install -r yolo_yield/scientific_requirements.txt
+python -m yolo_yield.benchmark --out analysis/yolo_yield_20261202 --workers 8
+python -m yolo_yield.deployment --analysis analysis/yolo_yield_20261202
+python -m yolo_yield.november_protocol --analysis analysis/yolo_yield_20261202
+python -m yolo_yield.roundness --analysis analysis/yolo_yield_20261202
+python -m yolo_yield.scientific_report --analysis analysis/yolo_yield_20261202 --out report \
+  --word-template /path/to/report-template.docx --slides-template /path/to/meeting-template.pptx
+python -m yolo_yield.deployment --counts analysis/yolo_recount_2526/yolo_counts_2526.csv \
+  --models analysis/yolo_yield_20261202/deployment/models --forecast forecasts.csv
+```
+
+To reproduce the late-2526 evaluation outputs, use the same inference command
+with `--evaluation`. The matched-roundness CSV reports 2,000 target-date
+cluster resamples for each model, setting, and lead. Model wins from reused
+plots and dates are descriptive. The reverse season transfer is retrospective.
+The historical protocols are evaluated on previously analyzed seasons.

@@ -2,7 +2,16 @@
 
 This repository contains the complete canopy, YOLO counting, data quality, yield-model, and report code for the 2023–24 and 2025–26 strawberry seasons. The [companion Hugging Face dataset](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526) contains the original RGB images, plant masks, detector weights, source spreadsheets, complete saved results, and manifests. The two repositories use the same relative paths.
 
-## Current forecast · YOLO counts and yield density
+## Current forecast · Full scientific benchmark
+
+The [December 2 scientific comparison](yolo_yield/README.md#full-december-2-scientific-comparison)
+evaluates 16 predictive models, three baselines, 7/14/21-day horizons,
+season transfer in both directions, within-season rolling fits, and
+early/middle/late harvest periods. The workbook and report include paired
+with/without roundness comparisons. The [published scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
+contains the data, models, all metrics, report, and slides.
+
+### Count-only forecast workflow
 
 The updated [YOLO yield model](yolo_yield/) predicts the mass of a single
 future harvest in **g/m²** at 7, 14, or 21 days. The reference areas are

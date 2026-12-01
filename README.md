@@ -2,7 +2,37 @@
 
 This repository contains the complete canopy, YOLO counting, data quality, yield-model, and report code for the 2023–24 and 2025–26 strawberry seasons. The [companion Hugging Face dataset](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526) contains the original RGB images, plant masks, detector weights, source spreadsheets, complete saved results, and manifests. The two repositories use the same relative paths.
 
-The prediction inputs are **FL, G, W, P, canopy size, and roundness**. Mature red fruit R and retained plant-track count are descriptive or quality-control data. The final report selects lag random forest with all six inputs by average MAE rank across the evaluated model, input, horizon, and count-source combinations. Individual evaluation winners differ.
+## Current forecast · YOLO counts and yield density
+
+The updated [YOLO yield model](yolo_yield/) predicts the mass of a single
+future harvest in **g/m²** at 7, 14, or 21 days. The reference areas are
+2 m² for 2324 and 1 m² for 2526. Divide 2324 harvest masses and YOLO stage
+counts by two. Use the recorded 2526 values directly. Model inputs come from
+YOLO stage counts and their histories. The training workflow uses measured
+harvest masses as labels.
+
+From the repository root, the source files needed for this model are already
+in the checkout:
+
+```bash
+python -m pip install -r yolo_yield/requirements.txt
+python -m yolo_yield.train --out analysis/yolo_yield_20261201
+python -m yolo_yield.predict --counts analysis/yolo_recount_2526/yolo_counts_2526.csv \
+  --models analysis/yolo_yield_20261201/models --out forecasts.csv
+```
+
+Validation walks forward through 2526 and ranks count models by mean
+origin-level MAE. The untouched late-2526 evaluation uses models frozen
+before 2026-02-09. The `latest_h*.joblib` files refit the selected
+configurations on all eligible labeled data for future use.
+The [release data, metrics, report, and weights](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261201)
+can also be downloaded directly. See the [forecast guide](yolo_yield/README.md)
+for input columns and fit details.
+
+## November 2026 canopy and count study
+
+The earlier report used FL, G, W, P, canopy size, and roundness and selected
+a lag random forest. Its source inputs, code, and outputs are documented below.
 
 ## Get a usable local copy
 
@@ -18,9 +48,9 @@ python scripts/verify_handoff.py
 
 The download script places the original images, masks, weights, and complete derived results into the checkout. Hugging Face access is required if the dataset is private. The manifest check expects **30,681 original RGB images**, **862 canopy plot records**, **504 image-derived 2526 YOLO plot records**, and all three detector/segmentation weights.
 
-## Reproduce the current analysis
+## Reproduce the November 2026 analysis
 
-The current processed dataset is `reports/weekly_20261110/analysis/verified_counts/healthy_plot_dates.csv`. It contains 318 matched plot-dates from 2324 and 439 from 2526. The complete model matrix is `reports/weekly_20261110/analysis/verified_counts/full_models/full_comparison.xlsx`. These are included in the GitHub checkout for immediate inspection.
+The November processed dataset is `reports/weekly_20261110/analysis/verified_counts/healthy_plot_dates.csv`. It contains 318 matched plot-dates from 2324 and 439 from 2526. The complete model matrix is `reports/weekly_20261110/analysis/verified_counts/full_models/full_comparison.xlsx`. These are included in the GitHub checkout for immediate inspection.
 
 Run the following from the repository root after downloading the dataset:
 

@@ -83,7 +83,7 @@ dimensionless.
 
 Run from the repository root with the pinned scientific environment. The
 supplied Word template is used for the report. The slides use editable PowerPoint
-text and tables. LibreOffice can export the Word document to PDF.
+text, tables, and a native forecast chart. LibreOffice can export the Word document to PDF.
 
 ```bash
 python -m pip install -r yolo_yield/scientific_requirements.txt
@@ -93,6 +93,7 @@ python -m yolo_yield.november_protocol --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.roundness --analysis analysis/yolo_yield_20261202
 python -m yolo_yield.scientific_report --analysis analysis/yolo_yield_20261202 --out report \
   --word-template /path/to/report-template.docx
+python -m yolo_yield.meeting_slides --analysis analysis/yolo_yield_20261202 --out report/BerryYield_Meeting_2026-12-02.pptx
 python -m yolo_yield.deployment --counts analysis/yolo_recount_2526/yolo_counts_2526.csv \
   --models analysis/yolo_yield_20261202/deployment/models --forecast forecasts.csv
 ```

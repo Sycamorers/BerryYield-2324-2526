@@ -579,9 +579,7 @@ def main():
            primary, phases, ablation, deployment)
     matched, _ = paired_roundness(ablation)
     workbook(args.analysis, args.out / "BerryYield_Full_Model_Comparison_2026-12-02.xlsx", matched)
-    ranks = frame(args.analysis, "rankings")
-    build_slides(args.out / "BerryYield_Meeting_2026-12-02.pptx",
-                 primary, ranks, deployment, matched)
+    build_slides(args.analysis, args.out / "BerryYield_Meeting_2026-12-02.pptx")
 
 
 if __name__ == "__main__":

@@ -2,41 +2,18 @@
 
 This repository contains the complete canopy, YOLO counting, data quality, yield-model, and report code for the 2023–24 and 2025–26 strawberry seasons. The [companion Hugging Face dataset](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526) contains the original RGB images, plant masks, detector weights, source spreadsheets, complete saved results, and manifests. The two repositories use the same relative paths.
 
-## Current forecast · Full scientific benchmark
+## Current forecast · Same YOLO counts, different prediction algorithms
 
-The [December 2 scientific comparison](yolo_yield/README.md#full-december-2-scientific-comparison)
-evaluates 16 predictive models, three baselines, 7/14/21-day horizons,
-season transfer in both directions, within-season rolling fits, and
-early/middle/late harvest periods. The workbook and report include paired
-with/without roundness comparisons. The [published scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
-contains the data, models, all metrics, report, and slides.
+The [revised scientific comparison](yolo_yield/README.md) evaluates 14
+yield-prediction algorithms on identical YOLO flower, green, white, and pink
+count histories. Predictions are in g/m² per harvest at 7, 14, and 21 days.
+2324 counts and harvest masses are halved using 2526 as the 1 m² reference.
+The separate roundness ablation informed the common feature choice.
 
-### Count-only forecast workflow
-
-The updated [YOLO yield model](yolo_yield/) predicts the mass of a single
-future harvest in **g/m²** at 7, 14, or 21 days. The reference areas are
-2 m² for 2324 and 1 m² for 2526. Divide 2324 harvest masses and YOLO stage
-counts by two. Use the recorded 2526 values directly. Model inputs come from
-YOLO stage counts and their histories. The training workflow uses measured
-harvest masses as labels.
-
-From the repository root, the source files needed for this model are already
-in the checkout:
-
-```bash
-python -m pip install -r yolo_yield/requirements.txt
-python -m yolo_yield.train --out analysis/yolo_yield_20261201
-python -m yolo_yield.predict --counts analysis/yolo_recount_2526/yolo_counts_2526.csv \
-  --models analysis/yolo_yield_20261201/models --out forecasts.csv
-```
-
-Validation walks forward through 2526 and ranks count models by mean
-origin-level MAE. The untouched late-2526 evaluation uses models frozen
-before 2026-02-09. The `latest_h*.joblib` files refit the selected
-configurations on all eligible labeled data for future use.
-The [release data, metrics, report, and weights](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261201)
-can also be downloaded directly. See the [forecast guide](yolo_yield/README.md)
-for input columns and fit details.
+**Proposed algorithm: log-target ridge.** It had the smallest mean
+rolling-validation MAE across the three leads. All methods are compared
+again on the same late-2526 dates. The [scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
+contains the report, slides, workbook, comparison data, and fitted bundles.
 
 ## November 2026 canopy and count study
 

@@ -60,8 +60,8 @@ def load_sources(root=ROOT):
     return pd.concat(counts, ignore_index=True), harvests, workbook_qc, sources
 
 
-def prepare_counts(frame):
-    required = set(KEY) | set(STAGES)
+def prepare_counts(frame, stages=STAGES):
+    required = set(KEY) | set(stages)
     if missing := required.difference(frame.columns):
         raise ValueError(f"Missing columns: {', '.join(sorted(missing))}")
     counts = frame.copy()
@@ -72,10 +72,10 @@ def prepare_counts(frame):
             or counts["plot"].isna().any() or counts["plot"].eq("").any()
             or counts["date"].isna().any() or counts.duplicated(KEY).any()):
         raise ValueError("Expected unique season/date/plot keys with season 2324 or 2526")
-    values = counts[list(STAGES)].apply(pd.to_numeric, errors="raise")
-    counts[list(STAGES)] = values
+    values = counts[list(stages)].apply(pd.to_numeric, errors="raise")
+    counts[list(stages)] = values
     counts["reference_area_m2"] = counts["season"].map(AREA_M2)
-    counts[[f"{stage}_m2" for stage in STAGES]] = values.div(counts["reference_area_m2"], axis=0)
+    counts[[f"{stage}_m2" for stage in stages]] = values.div(counts["reference_area_m2"], axis=0)
     valid = (np.isfinite(values) & values.ge(0)).all(axis=1)
     if "status" in counts:
         valid &= counts["status"].eq("complete")
@@ -90,10 +90,10 @@ def prepare_counts(frame):
     return counts.sort_values(KEY).reset_index(drop=True)
 
 
-def histories(counts):
+def histories(counts, stages=STAGES):
     for (season, plot), group in counts[counts["qc"].eq("valid")].groupby(["season", "plot"]):
         group = group.sort_values("date")
-        values = group[[f"{stage}_m2" for stage in STAGES]].to_numpy()
+        values = group[[f"{stage}_m2" for stage in stages]].to_numpy()
         dates = group["date"].tolist()
         for i, date in enumerate(dates):
             start = max(0, i - 2)
@@ -106,7 +106,7 @@ def histories(counts):
                 "lag_days": (date - dates[start]).days,
             }
             row.update({f"{stage}_{step}": padded[step, j]
-                        for step in range(3) for j, stage in enumerate(STAGES)})
+                        for step in range(3) for j, stage in enumerate(stages)})
             yield row
 
 

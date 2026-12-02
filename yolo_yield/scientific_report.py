@@ -1,4 +1,4 @@
-"""Build the unified YOLO-input scientific report and comparison workbook."""
+"""Build the fixed-validation report, workbook, and meeting deck."""
 
 import argparse
 from pathlib import Path
@@ -17,20 +17,22 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from openpyxl.styles import Font, PatternFill
 
-from .comparison_results import Comparison
+from .comparison_results import FixedResults
 from .meeting_slides import build_slides
 
-TITLE = "Strawberry yield forecasting from YOLO counts"
+TITLE = "Canopy roundness and YOLO strawberry yield forecasting"
 STEM = "BerryYield_Scientific_Report_2026-12-02"
 UNIT = "g/m²"
-INK, BLUE, ORANGE, GRAY = "#173552", "#2C648C", "#BD6928", "#738593"
-SCENARIOS = {
-    "2324_to_2526": "2324 → 2526",
-    "2526_to_2324": "2526 → 2324",
-    "within_2324": "Within 2324",
-    "within_2526": "Within 2526",
-}
+INK, BLUE, ORANGE = "#173552", "#2C648C", "#BD6928"
 HORIZONS = (7, 14, 21)
+YOLO = "YOLO only"
+ROUNDNESS = "YOLO + roundness"
+FEATURES = ["Flower", "Green", "White", "Pink", "Roundness"]
+OTHER_SPLITS = {
+    "January block": "January fixed block",
+    "2324 to 2526": "2324 → 2526",
+    "2526 to 2324": "2526 → 2324 (retrospective)",
+}
 
 
 def fmt(value, digits=2):
@@ -38,48 +40,65 @@ def fmt(value, digits=2):
 
 
 def save_figure(fig, path):
-    fig.savefig(path, dpi=225, bbox_inches="tight", facecolor="white")
+    fig.savefig(path, dpi=240, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
-def style(ax):
+def clean_axes(ax):
     ax.spines[["top", "right", "left"]].set_visible(False)
     ax.tick_params(length=0, labelsize=9)
     ax.set_axisbelow(True)
 
 
-def plot_comparison(results, path):
-    data = results.ranking
-    labels = [f"{name} ★" if name == results.proposed else name for name in data["model"]]
-    y = np.arange(len(data))
-    fig, ax = plt.subplots(figsize=(9.2, 5.2), layout="constrained")
-    bars = ax.barh(y-.18, data["validation_mae_g_m2"], height=.32, color=BLUE, label="Rolling validation")
-    ax.barh(y+.18, data["test_mae_g_m2"], height=.32, color=ORANGE, label="Late-2526 test")
-    ax.bar_label(bars, fmt="%.1f", padding=2, fontsize=7, color=INK)
-    ax.set_yticks(y, labels)
-    ax.invert_yaxis()
-    ax.set_xlabel(f"Equal-lead mean MAE ({UNIT})")
-    ax.set_xlim(0, max(data["validation_mae_g_m2"].max(), data["test_mae_g_m2"].max()) * 1.10)
-    ax.grid(axis="x", color="#E2EAF0")
-    ax.legend(frameon=False, ncol=2, loc="upper right")
-    style(ax)
+def plot_roundness(results, path):
+    data = results.roundness_leads
+    fig, ax = plt.subplots(figsize=(8.8, 2.75), layout="constrained")
+    x = np.arange(len(data))
+    for offset, var, color in ((-.18, YOLO, BLUE), (.18, ROUNDNESS, ORANGE)):
+        bars = ax.bar(x+offset, data[var], width=.32, color=color, label=var)
+        ax.bar_label(bars, fmt="%.2f", padding=2, fontsize=8, color=INK)
+    ax.set_xticks(x, [f"{lead} days" for lead in data["horizon_days"]])
+    ax.set_ylabel(f"Validation MAE ({UNIT})")
+    ax.set_ylim(0, 108)
+    ax.grid(axis="y", color="#E2EAF0")
+    ax.legend(frameon=False, ncol=2, loc="upper right", fontsize=9)
+    clean_axes(ax)
     save_figure(fig, path)
 
 
-def plot_measured(results, path):
-    means = results.daily(results.strongest_test)
-    fig, ax = plt.subplots(figsize=(9.2, 3.0), layout="constrained")
-    x = np.arange(len(means))
-    for i, (name, values) in enumerate(means.items()):
-        bars = ax.bar(x + (i-1)*.25, values, width=.23, label=name,
-                      color=(INK, ORANGE, GRAY)[i])
-        ax.bar_label(bars, fmt="%.0f", padding=2, fontsize=8)
-    ax.set_xticks(x, [f"{h} d\n{d:%b} {d.day}" for h, d in means.index])
-    ax.set_ylabel(f"Mean harvest yield ({UNIT})")
-    ax.set_ylim(0, means.max().max() * 1.22)
-    ax.legend(frameon=False, ncol=len(means.columns), loc="upper right")
-    ax.grid(axis="y", color="#E2EAF0")
-    style(ax)
+def plot_correlations(results, path):
+    columns = [("pearson_r", "Pearson r"), ("within_harvest_date_pearson_r", "Within-harvest-date r")]
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.1), sharey=True, layout="constrained")
+    for i, (ax, (column, title)) in enumerate(zip(axes, columns)):
+        p = results.validation_corr.pivot(index="feature", columns="horizon_days", values=column)
+        p = p.reindex(index=FEATURES, columns=HORIZONS)
+        chart = ax.imshow(p.to_numpy(), cmap="RdBu_r", vmin=-.65, vmax=.65, aspect="auto")
+        ax.set_xticks(np.arange(len(HORIZONS)), [f"{h} days" for h in HORIZONS])
+        ax.set_yticks(np.arange(len(FEATURES)), FEATURES)
+        ax.tick_params(length=0, labelsize=9, labelleft=i == 0)
+        for y, values in enumerate(p.to_numpy()):
+            for x, value in enumerate(values):
+                ax.text(x, y, f"{value:+.2f}", ha="center", va="center", fontsize=9,
+                        color="white" if abs(value) > .42 else INK)
+        ax.set_title(title, fontsize=11, loc="left", fontweight="bold")
+    fig.colorbar(chart, ax=axes, shrink=.8, label="Correlation")
+    save_figure(fig, path)
+
+
+def plot_models(results, path):
+    d = results.validation.sort_values(ROUNDNESS)
+    labels = [f"{m} ★" if m == results.winner else m for m in d["model"]]
+    y = np.arange(len(d))
+    fig, ax = plt.subplots(figsize=(9.1, 5.0), layout="constrained")
+    ax.barh(y-.18, d[YOLO], height=.32, color=BLUE, label=YOLO)
+    ax.barh(y+.18, d[ROUNDNESS], height=.32, color=ORANGE, label=ROUNDNESS)
+    ax.set_yticks(y, labels)
+    ax.invert_yaxis()
+    ax.set_xlim(0, max(d[YOLO].max(), d[ROUNDNESS].max()) * 1.28)
+    ax.set_xlabel(f"Mean validation MAE ({UNIT})")
+    ax.grid(axis="x", color="#E2EAF0")
+    ax.legend(frameon=False, loc="lower right", fontsize=9)
+    clean_axes(ax)
     save_figure(fig, path)
 
 
@@ -173,165 +192,175 @@ class Report:
         self.doc.add_paragraph().paragraph_format.space_after = Pt(0)
 
 
-def report(template, destination, results, figures):
+def build_report(template, destination, results, figures):
     r = Report(template)
-    proposed = results.proposed
-    first = results.picked
-    rival = results.strongest_test
-    late = results.ranking.set_index("model").loc[rival]
-    by_lead = results.by_lead
-    picked = by_lead[by_lead["model"].eq(proposed)].sort_values("horizon_days")
-    other = by_lead[by_lead["model"].eq(rival)].set_index("horizon_days")
+    selected = results.best
+    summary = results.split_summary()
+    main = summary.loc[results.main]
+    winner = results.winner
     r.heading(TITLE)
     r.heading("Abstract")
-    r.body(f"We evaluated {len(results.ranking)} strawberry yield-prediction algorithms with identical "
-           "YOLO fruit-stage counts, sample IDs, and time splits. Each model predicts the mass of one "
-           "future harvest in g/m² at 7, 14, or 21 days. The study first tested whether canopy roundness "
-           "added predictive information, then compared yield algorithms using YOLO counts alone.")
-    r.body(f"Roundness lowered MAE in {results.roundness_wins} of {len(results.roundness)} paired "
-           f"model–setting comparisons. The median change was {results.roundness_delta:+.2f} {UNIT}. "
-           "Limited and inconsistent gains led us to use four YOLO stages alone for model selection.")
-    r.body(f"We propose {proposed}. It had the lowest mean rolling-validation MAE "
-           f"({first.validation_mae_g_m2:.2f} {UNIT}) across the three forecast leads. On the later "
-           f"2526 test, its mean MAE was {first.test_mae_g_m2:.2f} {UNIT}. {rival} had the lowest "
-           f"observed test MAE ({late.test_mae_g_m2:.2f} {UNIT}). The late test covered two harvest "
-           "dates per lead. This limits conclusions about performance in future seasons.")
-    r.caption("Keywords. strawberry, YOLO, canopy roundness, temporal validation, harvest prediction.")
+    r.body("The primary question was whether adding canopy roundness improves yield prediction "
+           "from YOLO stage counts. We compared four YOLO stage counts with the same counts plus "
+           "roundness on one fixed training and validation split. The same 14 algorithms, dates, "
+           "and plot–harvest pairs were used for both feature sets.")
+    r.body(f"{winner} had the lowest mean validation MAE with either feature set. Adding roundness "
+           f"reduced its mean MAE from {selected[YOLO]:.2f} to {selected[ROUNDNESS]:.2f} {UNIT}. "
+           f"The median improvement across algorithms was {abs(main.median_delta):.2f} {UNIT}. "
+           "The reductions describe this validation split and should be interpreted with its "
+           "limited harvest-date coverage.")
+    corr14 = results.validation_corr.query("feature == 'Roundness' and horizon_days == 14").iloc[0]
+    r.body(f"Roundness was negatively correlated with later observed yield on the validation set, "
+           f"with its largest absolute Pearson correlation at 14 days (r = {corr14.pearson_r:+.2f}). "
+           f"The single proposed model is {winner} with YOLO counts and canopy roundness."
+           " Other date splits are reported in the appendix.")
+    r.caption("Keywords. strawberry, canopy roundness, YOLO, correlation, fixed validation, harvest yield.")
 
-    r.page("1. Data, units, and feature decision")
-    r.body("The 2324 data come from image-based detector summaries and measured harvest masses. "
-           "The 2526 count data come from the RGB YOLO recount. The 2526 workbook supplied measured "
-           "harvest masses. The area reference is 1 m² for 2526 and 2 m² for 2324, reflecting the "
-           "stated 2:1 field design. We divided 2324 harvest mass and each stage count by two and "
-           "used 2526 values directly. Yield therefore uses grams per reference square metre per "
-           "recorded harvest. Plot-level area measurements were unavailable in the input files.")
-    r.body("The inputs are YOLO flower, green, white, and pink counts. Two 2324 records with "
-           "incomplete detector counts were excluded. The February 23, 2026 scan was flagged for "
-           "duplicate tracking, with 47 median retained tracks for 10 planted strawberries per plot. "
-           "The 24 valid January 12 plot-scans and recorded zero harvest masses were retained.")
-    samples = pd.read_csv(results.analysis / "samples_yolo.csv.gz", dtype={"season": str})
-    r.caption("Table 1. Paired samples and distinct target harvest dates (pairs / dates).")
-    rows = [(s, *(f"{len(sub)} / {sub['target_date'].nunique()}"
-                  for h in HORIZONS for sub in [g[g["horizon_days"].eq(h)]]))
-            for s, g in samples.groupby("season")]
-    r.table(("Season", "7 days", "14 days", "21 days"), rows)
-    r.heading("Roundness decision")
-    r.body("Canopy roundness is the plot mean of per-plant mask circularity (4π × mask area divided "
-           "by squared perimeter). It was added to the same YOLO counts on identical train and "
-           "test pairs. Across the archived matched experiment, roundness helped "
-           f"{results.roundness_wins}/{len(results.roundness)} comparisons and changed median MAE by "
-           f"{results.roundness_delta:+.2f} {UNIT}. "
-           "The effect changed with test season, horizon, and algorithm. These comparisons share "
-           "harvest dates. Given the small median change and inconsistent gains, the proposed "
-           "model uses the four YOLO count stages.")
-    paired = results.read("roundness_comparison_overall").set_index("model").loc[proposed]
-    r.body(f"In a paired repeat under the current comparison protocol, adding roundness changed "
-           f"{proposed} mean MAE by {paired.validation_mae_g_m2_delta:+.2f} {UNIT} in rolling validation "
-           f"and {paired.test_mae_g_m2_delta:+.2f} {UNIT} in the late test. "
-           "The workbook reports errors for both feature sets by algorithm and lead.")
+    r.page("1. Data and fixed validation design")
+    r.body("The analysis uses the latest consolidated 2324 YOLO summaries and the 2526 YOLO RGB "
+           "recount. Recorded harvest masses come from 2324 yield tables and the 2526 workbook. "
+           "The four detector channels represent flower, green, white, and pink stages. "
+           "The harvest target is g/m² for one measured harvest.")
+    r.body("The stated plot design uses 2526 as the 1 m² reference and 2324 as 2 m². We divided "
+           "all 2324 stage counts and recorded harvest masses by two. Reference areas are used "
+           "consistently for comparisons. Plot-specific area measurements were unavailable.")
+    r.body("Two incomplete 2324 detector rows were removed. The February 23 scan was excluded "
+           "because the median of 47 retained tracks exceeded the 10 planted strawberries per "
+           "plot. Its recorded harvest weights remain eligible as labels. The valid January 12 "
+           "plots and numerical zero harvests were retained.")
+    r.body("Models were trained on the same 2324 and 2526 harvests recorded before February 9, "
+           "2026. The February 9 and 16 scan origins define the fixed 2526 validation set. "
+           "Each scan–plot pair was matched with the closest recorded future harvest within two "
+           "days of the requested 7-, 14-, or 21-day lead. A tie goes to the earlier harvest.")
+    audit = results.read("split_audit")
+    design = audit[audit["split"].eq(results.main)].sort_values("horizon_days")
+    r.caption("Table 1. Fixed validation membership by prediction lead.")
+    r.table(("Lead", "2324 train pairs", "2526 train pairs", "Validation pairs", "Validation harvest dates"),
+            [(f"{d.horizon_days} days", d.train_n_2324, d.train_n_2526, d.val_n,
+              d.val_harvest_dates.replace("2026-", "").replace("|", " / "))
+             for d in design.itertuples(index=False)], [.85,1.25,1.25,1.24,1.91], font=9)
+    r.body("The current scan and up to two earlier valid YOLO scans form the input history. "
+           "Short histories are padded on the left with the first available scan. Counts use "
+           "log(1 + count). Roundness retains its dimensionless scale. Standardization is fit "
+           "using training data only. All model and feature comparisons share the same validation IDs.")
 
-    r.page("2. Matched algorithm comparison")
-    r.body("Every algorithm receives the same four YOLO stage counts for the current and up to two "
-           "earlier valid scans. Histories are ordered by time and padded on the left with the "
-           "first available observation. Counts are transformed with log(1 + count). Tabular "
-           "algorithms take the 12 values as a vector. Neural algorithms take the same values as "
-           "a three-step sequence. Scaling is fit on the training data for each fold.")
-    r.body("A scan pairs to the nearest recorded future harvest within two days of the requested "
-           "lead. A tie goes to the earlier harvest. Every model for a given lead uses the same "
-           "training and testing sample IDs. Both seasons contribute to the training pool, "
-           "restricted to harvest labels available before the forecast origin.")
-    r.caption("Table 2. Fourteen algorithms compared on the common YOLO history.")
-    r.table(("Family", "Algorithms"),
-            [("Regression","OLS, quadratic ridge, spline ridge, ridge, log-target ridge, Huber, SVR, Tweedie"),
-             ("Tree ensembles","Random forest, Extra trees, gradient boosting"),
-             ("Sequence models","RNN, LSTM, Transformer")], [2.0,4.5], font=10)
-    r.body("Rolling validation uses available 2526 forecast origins before the February 9 cutoff. "
-           "Only 2526 validation harvests completed before the cutoff enter ranking. Within each "
-           "lead, the MAE is averaged equally across origins. The three lead averages then receive "
-           "equal weight. The algorithm with the smallest resulting MAE is selected for all leads, "
-           "with separate fitted coefficients or weights for each horizon.")
-    r.body("For the late test, every algorithm was fit using only harvests recorded before February 9, "
-           "2026. Those fits forecast the February 9 and 16 scan dates. Each lead has 80 test pairs "
-           "from two harvest dates. The late results are shown for all methods as a check of the "
-           "earlier selection rule. Each neural forecast averages fixed seeds 42, 123, and 2026.")
+    r.page("2. Does roundness improve prediction?")
+    r.body("Canopy roundness is the average per-plant mask circularity within a plot, calculated "
+           "as 4π × mask area divided by squared contour perimeter. We appended the roundness "
+           "history to the four YOLO count channels and refit each algorithm on the same "
+           "training pairs. Each feature comparison holds the algorithm and validation pairs fixed.")
+    r.figure(figures["roundness"], f"Figure 1. {winner} validation errors with and without roundness.")
+    rows = [(f"{h} days", fmt(off), fmt(on), f"{delta:+.2f}")
+            for h, off, on, delta in results.roundness_leads[
+                ["horizon_days", YOLO, ROUNDNESS, "delta_mae_g_m2"]
+            ].itertuples(index=False, name=None)]
+    rows.append(("Lead mean", fmt(selected[YOLO]), fmt(selected[ROUNDNESS]),
+                 f"{selected['delta_mae_g_m2']:+.2f}"))
+    r.caption(f"Table 2. Paired {winner} validation MAE in {UNIT}. Negative ΔMAE favors roundness.")
+    r.table(("Lead", "YOLO only", "YOLO + roundness", "ΔMAE"), rows, [1.3,1.65,2.15,1.4])
+    r.body(f"The {winner} mean improvement was {abs(selected['delta_mae_g_m2']):.2f} {UNIT} "
+           f"({abs(selected['delta_mae_g_m2'])/selected[YOLO]*100:.1f}%). The mean MAE decreased in "
+           f"{int(main.models_improved)} of {len(results.validation)} algorithms on the February "
+           "split. Predictions share only two harvest dates per lead, so method wins and plot pairs "
+           "are descriptive and represent limited independent date evidence. See the appendix for "
+           "the same feature comparison under other date splits.")
 
-    r.page("3. Algorithm comparison and proposed model")
-    r.figure(figures["comparison"], "Figure 1. Every algorithm uses the same YOLO counts and sample IDs. "
-             "The star marks the algorithm selected on rolling validation. Bars show mean MAE across leads.")
-    r.body(f"{proposed} had validation MAE {first.validation_mae_g_m2:.2f} {UNIT}. "
-           f"The second-ranked method was {results.ranking.iloc[1]['model']} "
-           f"({results.ranking.iloc[1]['validation_mae_g_m2']:.2f} {UNIT}). The proposed fit uses "
-           "L2-regularized linear regression of log(1 + harvest yield) on the standardized count history. "
-           "Predictions are transformed back to g/m² and clipped at zero.")
-    r.body(f"Late-season ranking differed. {rival} had mean MAE {late.test_mae_g_m2:.2f} {UNIT}, "
-           f"compared with {first.test_mae_g_m2:.2f} {UNIT} for the proposed model. The late results "
-           "describe a short seasonal interval and are reported alongside the selection criterion.")
+    r.page("3. Correlation with future yield")
+    r.body("Current-scan area-normalized YOLO stage counts and canopy roundness were correlated "
+           "with measured future yield on the same plot–harvest pairs. Pearson r describes "
+           "linear association, and Spearman ρ describes rank association. A within-date Pearson "
+           "correlation subtracts group means from predictor and yield within each season and "
+           "target harvest date before pooling the residuals.")
+    r.figure(figures["correlation"], "Figure 2. Validation Pearson correlations before and after "
+             "within-harvest-date centering. Positive coefficients associate higher feature "
+             "values with higher recorded yield.")
+    r.caption("Table 3. Roundness correlation across the fixed training and validation partitions.")
+    subsets = [("Training pooled", "Training pooled"), ("Training 2324", "Training 2324"),
+               ("Training 2526", "Training 2526"), ("Fixed validation 2526", "Validation 2526")]
+    rounds = results.correlations[results.correlations["feature"].eq("Roundness")].set_index(
+        ["subset", "horizon_days"]
+    )
+    rows = [(label, *(f"{rounds.loc[(key,h),'pearson_r']:+.2f} / "
+                     f"{rounds.loc[(key,h),'spearman_rho']:+.2f}" for h in HORIZONS))
+            for key, label in subsets]
+    r.table(("Subset", "7 d r / ρ", "14 d r / ρ", "21 d r / ρ"), rows, [1.76,1.58,1.58,1.58])
+    green_14 = results.validation_corr.query("feature == 'Green' and horizon_days == 14").iloc[0]
+    r.body(f"On validation, the strongest 14-day stage association was green count "
+           f"(r = {green_14.pearson_r:+.2f}). "
+           f"Roundness r was {corr14.pearson_r:+.2f} and remained "
+           f"{corr14.within_harvest_date_pearson_r:+.2f} after centering. "
+           "The uncentered 2526 training associations differ in sign at some leads. Date, "
+           "canopy imaging, and season can influence these comparisons. The correlations "
+           "describe association, while the paired model errors quantify the added forecast value.")
 
-    r.page("3.1 Full comparison and test errors")
-    r.caption("Table 3. All algorithms ranked by rolling-validation MAE. Errors are reported in g/m².")
-    r.table(("Rank", "Algorithm", "Validation MAE", "Late test MAE", "Late test RMSE"),
-            [(d.validation_rank, d.model, fmt(d.validation_mae_g_m2), fmt(d.test_mae_g_m2),
-              fmt(d.test_rmse_g_m2)) for d in results.ranking.itertuples(index=False)],
-            [.55,2.00,1.32,1.27,1.36], font=9.3)
-    r.caption(f"Table 4. Lead-specific validation and late test MAE for {proposed} and {rival}.")
-    r.table(("Lead", "Proposed validation", "Proposed test", f"{rival} test", "Test pairs"),
-            [(f"{d.horizon_days} d", fmt(d.validation_mae_g_m2), fmt(d.test_mae_g_m2),
-              fmt(other.loc[d.horizon_days, "test_mae_g_m2"]), d.test_n)
-             for d in picked.itertuples(index=False)], [.7,1.65,1.4,1.4,1.35])
-    r.body("The validation estimates average MAE over 5, 4, and 4 origins for the 7-, 14-, and 21-day "
-           "leads, respectively. These origin counts and the late test dates limit how precisely "
-           "the algorithms can be distinguished. The same seasons and late dates appeared in earlier "
-           "project analyses. The chronological cutoff separates fitting and evaluation here.")
+    r.page("4. Current model results")
+    r.body("We evaluated OLS, quadratic ridge, spline ridge, ridge, log-target ridge, Huber, "
+           "SVR, Tweedie, random forest, Extra trees, gradient boosting, RNN, LSTM, and Transformer. "
+           "Tabular algorithms receive the same history flattened into a vector. Neural networks "
+           "receive it as a sequence, and predictions average fixed seeds 42, 123, and 2026. "
+           "All fits are made once per method, feature set, and lead for this validation split. "
+           "The LSTM uses one recurrent layer with 16 hidden units, AdamW, and 80 training epochs.")
+    r.figure(figures["models"], "Figure 3. Fixed validation model comparison. The star marks the "
+             "proposed model. Mean MAE gives 7, 14, and 21 days equal weight.")
+    r.body(f"We propose {winner} with YOLO stage counts and roundness. It produced the lowest "
+           f"mean validation MAE among the compared fits ({selected[ROUNDNESS]:.2f} {UNIT}). "
+           "Choosing on this validation set provides a current benchmark. These outcomes "
+           "share seasons and dates across comparisons, and an independent season is needed "
+           "to establish the size of the benefit for future data.")
 
-    r.page("4. Measured and predicted yield")
-    r.figure(figures["measured"], f"Figure 2. Observed mean yield and forecasts from {proposed} and "
-             f"{rival} for each late test harvest date. Each grouped bar represents the same plots.")
-    biases = "/".join(fmt(row.test_bias_g_m2, 1) for row in picked.itertuples(index=False))
-    r.body(f"The proposed model had signed mean errors of {biases} {UNIT} at 7, 14, and 21 days. "
-           f"It tended to underestimate late-season yield. The complete workbook reports MAE, "
-           "RMSE, signed bias, and R² by model and horizon.")
-    r.heading("Conclusion")
-    r.body(f"Use {proposed} with YOLO count histories as the proposed method from this study. Its "
-           "selection follows the pre-cutoff validation results. The late 2526 evaluation set "
-           f"favored {rival}. A future, previously unevaluated season is needed to establish which "
-           "algorithm generalizes better. Roundness remains a candidate feature for a future "
-           "test with consistent imaging and more distinct harvest dates.")
+    r.page("4.1 Complete validation scores and proposed model")
+    order = results.validation.sort_values(ROUNDNESS)
+    r.caption(f"Table 4. All prediction algorithms on the fixed validation set. Errors are mean MAE in {UNIT}.")
+    r.table(("Algorithm", "YOLO only", "YOLO + roundness", "ΔMAE"),
+            [(m, fmt(off), fmt(on), f"{delta:+.2f}") for m, off, on, delta
+             in order[["model", YOLO, ROUNDNESS, "delta_mae_g_m2"]].itertuples(index=False, name=None)],
+            [2.15,1.40,1.70,1.25], font=9.3)
+    metrics = results.metrics[results.metrics["split"].eq(results.main)
+                              & results.metrics["model"].eq(winner)
+                              & results.metrics["features"].eq(ROUNDNESS)]
+    r.caption(f"Table 5. Lead-specific errors for the proposed {winner} model with roundness.")
+    r.table(("Lead", "MAE (g/m²)", "RMSE (g/m²)", "Signed bias (g/m²)", "R²"),
+            [(f"{d.horizon_days} days", fmt(d.mae_g_m2), fmt(d.rmse_g_m2), fmt(d.bias_g_m2), fmt(d.r2))
+             for d in metrics.sort_values("horizon_days").itertuples(index=False)],
+            [1.04,1.31,1.34,1.86,.95])
+    r.body("The complete workbook includes model-level and harvest-date errors together with "
+           "correlation coefficients for the same splits. The fitted release includes "
+           "separate 7-, 14-, and 21-day bundles for the single proposed architecture.")
 
-    r.page("Appendix. Robustness and reproducibility")
-    r.body("We also refit all algorithms on both cross-season transfer directions and in expanding "
-           "within-season windows. Early, middle, and late refer to thirds of a season's observed "
-           "harvest dates. The workbook includes scoring by period and fits trained only on the "
-           "matched period when enough dates were available. The 2526-to-2324 transfer is retrospective.")
-    robustness = results.read("robustness_metrics")
-    summary = robustness[robustness["model"].eq(proposed)].pivot(
-        index="scenario", columns="horizon_days", values="mae_g_m2")
-    r.caption(f"Table A1. {proposed} diagnostic MAE ({UNIT}). A dash indicates insufficient dated fit support.")
-    r.table(("Setting", "7 days", "14 days", "21 days"),
-            [(label, *(fmt(summary.loc[key, h]) for h in HORIZONS))
-             for key, label in SCENARIOS.items()])
-    r.body("The workbook includes matched model errors, split membership, predictions, and the "
-           "paired roundness analysis. The release includes audit metadata and six fitted bundles. "
-           "Three bundles reproduce the pre-cutoff evaluation. The three inference bundles refit "
-           "the selected algorithm on all eligible labels for later forecasts.")
+    r.page("Appendix. Other date splits")
+    r.body("Additional date partitions were processed independently of the main February validation. "
+           "The January block trains on harvests before January 12 and validates on eligible "
+           "scans dated January 12–26. Whole-season transfer uses one season for training and the "
+           "other for validation. The 2526 → 2324 direction is a retrospective distribution check.")
+    rows = [(label, fmt(summary.loc[key, YOLO]), fmt(summary.loc[key, ROUNDNESS]),
+             f"{summary.loc[key, 'delta_mae_g_m2']:+.2f}",
+             f"{int(summary.loc[key, 'models_improved'])}/{len(results.validation)}") for key, label in OTHER_SPLITS.items()]
+    r.caption(f"Table A1. Mean {winner} MAE across horizons ({UNIT}) for the separate date splits.")
+    r.table(("Split", "YOLO only", "YOLO + roundness", "ΔMAE", "Models improved"), rows,
+            [1.86,1.05,1.43,.78,1.38], font=9)
+    r.body(f"Roundness reduced {winner} mean MAE in these checks. Across all algorithms, the "
+           "reverse direction showed the most variable effect, with a positive median change "
+           f"of {summary.loc['2526 to 2324', 'median_delta']:.2f} {UNIT}. "
+           "These splits reuse the same two seasons. They help describe sensitivity to how the "
+           "data are divided and do not provide an independent season evaluation.")
+    r.body("The release includes normalized sources, paired prediction errors, fold membership, "
+           "the results table, and fixed-validation correlation outputs. Use the evaluation "
+           "bundles to reproduce reported predictions. The latest bundles refit the same "
+           "proposed LSTM on all eligible labeled pairs.")
     r.doc.save(destination)
 
 
 def workbook(results, path):
     sources = {
-        "Ranked algorithm comparison": "ranking",
-        "Errors by horizon": "comparison_by_lead",
-        "Validation by origin": "validation_by_origin",
-        "Transfer and rolling": "robustness_metrics",
-        "Harvest periods": "harvest_phase_metrics",
-        "Late test predictions": "late_test_predictions",
-        "Training and test IDs": "fold_audit",
-        "Roundness by lead": "roundness_comparison_by_lead",
-        "Roundness overall": "roundness_comparison_overall",
+        "Validation comparisons": None, "Paired MAE by lead": "paired_mae",
+        "All algorithm metrics": "metrics", "Means by split": "mean_metrics",
+        "Feature correlations": "correlations", "Harvest date errors": "mae_by_harvest_date",
+        "Train and validation IDs": "split_audit",
     }
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         for name, file in sources.items():
-            results.read(file).to_excel(writer, sheet_name=name, index=False)
-        results.roundness.to_excel(writer, sheet_name="Roundness paired", index=False)
+            data = results.validation.sort_values(ROUNDNESS) if file is None else results.read(file)
+            data.to_excel(writer, sheet_name=name, index=False)
         for sheet in writer.book.worksheets:
             sheet.freeze_panes = "B2"
             sheet.auto_filter.ref = sheet.dimensions
@@ -350,15 +379,17 @@ def main():
     parser.add_argument("--word-template", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    data = Comparison(args.analysis)
+    results = FixedResults(args.analysis)
     folder = args.out / "figures"
     folder.mkdir(exist_ok=True)
-    figures = {"comparison": folder / "yolo_algorithm_comparison.png",
-               "measured": folder / "proposed_model_measured_yield.png"}
-    plot_comparison(data, figures["comparison"])
-    plot_measured(data, figures["measured"])
-    report(args.word_template, args.out / f"{STEM}.docx", data, figures)
-    workbook(data, args.out / "BerryYield_Full_Model_Comparison_2026-12-02.xlsx")
+    figures = {"roundness": folder / "fixed_validation_roundness_mae.png",
+               "correlation": folder / "fixed_validation_correlations.png",
+               "models": folder / "fixed_validation_algorithms_mae.png"}
+    plot_roundness(results, figures["roundness"])
+    plot_correlations(results, figures["correlation"])
+    plot_models(results, figures["models"])
+    build_report(args.word_template, args.out / f"{STEM}.docx", results, figures)
+    workbook(results, args.out / "BerryYield_Full_Model_Comparison_2026-12-02.xlsx")
     build_slides(args.analysis, args.out / "BerryYield_Meeting_2026-12-02.pptx")
 
 

@@ -2,17 +2,19 @@
 
 This repository contains the complete canopy, YOLO counting, data quality, yield-model, and report code for the 2023–24 and 2025–26 strawberry seasons. The [companion Hugging Face dataset](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526) contains the original RGB images, plant masks, detector weights, source spreadsheets, complete saved results, and manifests. The two repositories use the same relative paths.
 
-## Current forecast · Same YOLO counts, different prediction algorithms
+## Current forecast · Fixed validation and roundness
 
-The [revised scientific comparison](yolo_yield/README.md) evaluates 14
-yield-prediction algorithms on identical YOLO flower, green, white, and pink
-count histories. Predictions are in g/m² per harvest at 7, 14, and 21 days.
-2324 counts and harvest masses are halved using 2526 as the 1 m² reference.
-The separate roundness ablation informed the common feature choice.
+The [current study](yolo_yield/README.md) evaluates 14 algorithms on a
+single fixed training and validation split. Both input sets use the same
+four area-normalized YOLO stages. The paired experiment adds canopy
+roundness, and the correlation analysis uses the same plot–harvest pairs.
+Targets and forecast errors use g/m² for one harvest. The 2324 counts and
+harvest masses are halved using 2526 as the 1 m² reference.
 
-**Proposed algorithm: log-target ridge.** It had the smallest mean
-rolling-validation MAE across the three leads. All methods are compared
-again on the same late-2526 dates. The [scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
+The proposed method is **LSTM with YOLO counts and canopy roundness**. Its
+mean validation MAE was 77.97 g/m², versus 79.18 g/m² for LSTM with YOLO
+counts alone. The other date splits are reported separately. The
+[scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
 contains the report, slides, workbook, comparison data, and fitted bundles.
 
 ## November 2026 canopy and count study

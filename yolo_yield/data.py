@@ -90,10 +90,10 @@ def prepare_counts(frame, stages=STAGES):
     return counts.sort_values(KEY).reset_index(drop=True)
 
 
-def histories(counts, stages=STAGES):
+def histories(counts, stages=STAGES, traits=()):
     for (season, plot), group in counts[counts["qc"].eq("valid")].groupby(["season", "plot"]):
         group = group.sort_values("date")
-        values = group[[f"{stage}_m2" for stage in stages]].to_numpy()
+        values = group[[*(f"{stage}_m2" for stage in stages), *traits]].to_numpy()
         dates = group["date"].tolist()
         for i, date in enumerate(dates):
             start = max(0, i - 2)
@@ -106,7 +106,7 @@ def histories(counts, stages=STAGES):
                 "lag_days": (date - dates[start]).days,
             }
             row.update({f"{stage}_{step}": padded[step, j]
-                        for step in range(3) for j, stage in enumerate(stages)})
+                        for step in range(3) for j, stage in enumerate((*stages, *traits))})
             yield row
 
 

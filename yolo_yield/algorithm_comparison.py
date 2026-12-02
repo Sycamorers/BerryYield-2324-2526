@@ -41,8 +41,11 @@ def make_regressor(name):
     return estimator(name)
 
 
-def design(frame):
-    return np.log1p(sequence(frame, INPUTS))
+def design(frame, features=INPUTS):
+    counts = np.log1p(sequence(frame, INPUTS))
+    if "roundness" in features:
+        return np.concatenate((counts, sequence(frame, ("roundness",))), axis=2)
+    return counts
 
 
 def predict_bundle(bundle, x):
@@ -65,12 +68,12 @@ def predict_bundle(bundle, x):
     return np.mean(forecasts, axis=0)
 
 
-def fit_predict(method, x, y, test, path=None, *, horizon=None):
+def fit_predict(method, x, y, test, path=None, *, horizon=None, features=INPUTS):
     if method in NEURAL and path is None:
         seed_predictions = [predict_neural(method, x, y, test, seed=seed).clip(min=0)
                             for seed in SEEDS]
         return np.mean(seed_predictions, axis=0)
-    bundle = {"method": method, "features": INPUTS, "reference_area_m2": AREA_M2,
+    bundle = {"method": method, "features": features, "reference_area_m2": AREA_M2,
               "unit": "g/m^2", "horizon_days": horizon}
     if method in NEURAL:
         checkpoints = []
@@ -213,15 +216,26 @@ def run(analysis, workers):
 
 def predict(counts, models, out, evaluation):
     raw = pd.read_csv(counts, dtype={"season": str})
-    prepared = prepare_counts(raw, stages=INPUTS)
-    frame = pd.DataFrame(histories(prepared, stages=INPUTS))
-    if frame.empty:
-        raise ValueError("No valid YOLO observations")
-    x = design(frame)
     prefix = "evaluation" if evaluation else "latest"
+    bundles = {h: joblib.load(models / f"{prefix}_h{h}.joblib") for h in HORIZONS}
+    layouts = {tuple(bundle["features"]) for bundle in bundles.values()}
+    if len(layouts) != 1:
+        raise ValueError("All horizons must have identical features")
+    features = layouts.pop()
+    prepared = prepare_counts(raw, stages=INPUTS)
+    extra = tuple(name for name in features if name not in INPUTS)
+    if "roundness" in extra:
+        if "roundness" not in prepared:
+            raise ValueError("The model requires a roundness column with values between 0 and 1")
+        value = pd.to_numeric(prepared["roundness"], errors="coerce")
+        prepared["roundness"] = value
+        prepared.loc[~value.between(0, 1), "qc"] = "invalid_roundness"
+    frame = pd.DataFrame(histories(prepared, stages=INPUTS, traits=extra))
+    if frame.empty:
+        raise ValueError("No valid YOLO observations for the specified features")
+    x = design(frame, features)
     outputs = []
-    for h in HORIZONS:
-        bundle = joblib.load(models / f"{prefix}_h{h}.joblib")
+    for h, bundle in bundles.items():
         outputs.append(frame[["season", "plot", "origin_date"]].assign(
             model=bundle["method"], horizon_days=h, prediction_g_m2=predict_bundle(bundle, x),
         ))

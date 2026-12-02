@@ -10,7 +10,7 @@ from pptx.enum.chart import XL_CHART_TYPE, XL_DATA_LABEL_POSITION, XL_LEGEND_POS
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
-from .comparison_results import Comparison
+from .comparison_results import FixedResults
 
 TYPEFACE = "Times New Roman"
 BLUE = RGBColor.from_string("1C4059")
@@ -91,97 +91,118 @@ def grouped_bars(slide, labels, series, colors, *, scale, step, height=4.55):
         chart_series.format.fill.fore_color.rgb = color
 
 
+HORIZONS = (7, 14, 21)
+YOLO = "YOLO only"
+ROUNDNESS = "YOLO + roundness"
+
+
 def roundness_slide(prs, results):
-    slide = add_slide(prs, "With and without canopy roundness")
-    line(slide, f"{results.proposed} on identical YOLO counts, training dates, and test plots.",
-         .98, 21)
-    line(slide, "2324 counts and harvest weights were halved using 2526 as the area reference.",
-         1.43, 17, height=.43)
-    data = results.read("roundness_comparison_by_lead")
-    selected = data[data["model"].eq(results.proposed)].set_index("horizon_days").sort_index()
-    overall = results.read("roundness_comparison_overall")
-    selected.loc["Mean"] = selected.mean(numeric_only=True)
-    for name, metric, x in (("Rolling validation MAE", "validation_mae_g_m2", .67),
-                             ("Late-season test MAE", "test_mae_g_m2", 6.75)):
-        textbox(slide, name, x, 1.87, 5.8, .55, 22, True)
-        cols = [f"{metric}_{variant}" for variant in ("without", "with", "delta")]
-        rows = [(f"{lead} d" if lead != "Mean" else "Mean",
-                 f"{off:.2f}", f"{on:.2f}", f"{delta:+.2f}")
-                for lead, (off, on, delta) in selected[cols].iterrows()]
-        table(slide, ("Lead", "Without", "With", "ΔMAE"), rows,
-              [1.04,1.53,1.49,1.64], 2.48, font=19, x=x)
-    line(slide, "ΔMAE is with roundness minus without. Negative values mean lower error. Units in g/m².",
-         5.29, 17)
-    median = overall["test_mae_g_m2_delta"].median()
-    line(slide, f"Across algorithms, median test change was {median:+.2f} g/m². For the proposed model, "
-         "the average gain was small and 21-day test error rose. Use YOLO counts alone.",
-         5.99, 21, True, height=1.05)
+    slide = add_slide(prs, "Does roundness improve yield prediction?")
+    line(slide, "Fixed validation set from the February 9 and 16 scans. Both fits use the same plots.",
+         1.02, 21)
+    leads = results.roundness_leads
+    rows = [(f"{h} days", f"{off:.2f}", f"{on:.2f}", f"{delta:+.2f}")
+            for h, off, on, delta in leads[["horizon_days", YOLO, ROUNDNESS, "delta_mae_g_m2"]]
+            .itertuples(index=False, name=None)]
+    best = results.best
+    rows.append(("Mean", f"{best[YOLO]:.2f}", f"{best[ROUNDNESS]:.2f}", f"{best['delta_mae_g_m2']:+.2f}"))
+    table(slide, ("Lead", "YOLO without roundness", "YOLO with roundness", "ΔMAE"), rows,
+          [1.45,4.08,4.08,2.30], 2.03, font=20)
+    line(slide, f"{results.winner} validation MAE in g/m². Negative ΔMAE favors adding roundness.",
+         4.94, 18)
+    change = best["delta_mae_g_m2"]
+    line(slide, f"Roundness gave a small improvement: {abs(change):.2f} g/m² lower mean MAE.",
+         5.65, 24, True)
+    line(slide, "Each lead covers two harvest dates.", 6.43, 18)
 
 
-def comparison_slides(prs, results):
-    first, second = results.ranking.iloc[:7], results.ranking.iloc[7:]
-    for i, methods in enumerate((first, second), 1):
-        slide = add_slide(prs, f"Yield-prediction algorithm comparison ({i}/2)")
-        line(slide, "MAE averaged evenly over 7, 14, and 21 days, in g/m². Identical YOLO inputs and splits.",
-             1.05, 20)
-        grouped_bars(slide, methods["model"].tolist(),
-                     {"Rolling validation": methods["validation_mae_g_m2"].tolist(),
-                      "Late-season test": methods["test_mae_g_m2"].tolist()},
-                     (BLUE, ORANGE), scale=178, step=40, height=4.47)
-        line(slide, f"Ranks {methods['validation_rank'].min()}–{methods['validation_rank'].max()} "
-             "by rolling-validation MAE.", 6.48, 19)
+def correlation_slide(prs, results):
+    slide = add_slide(prs, "Correlation with future harvest yield")
+    line(slide, "Pearson r on the same fixed validation set. Predictor values come from the current scan.",
+         1.01, 20)
+    features = ("Flower", "Green", "White", "Pink", "Roundness")
+    values = results.validation_corr.pivot(index="feature", columns="horizon_days", values="pearson_r")
+    rows = [(name, *(f"{values.loc[name, h]:+.2f}" for h in HORIZONS)) for name in features]
+    table(slide, ("Feature", "7 days", "14 days", "21 days"), rows, [3.15,2.92,2.92,2.92],
+          1.88, font=20, row_height=.49)
+    fourteen = results.validation_corr.query("horizon_days == 14 and feature == 'Roundness'").iloc[0]
+    line(slide, f"At 14 days, roundness r = {fourteen.pearson_r:+.2f}. "
+         f"Within harvest dates, r = {fourteen.within_harvest_date_pearson_r:+.2f}.",
+         5.18, 22, True)
+    line(slide, "A correlation describes an association. The paired error comparison measures predictive gain.",
+         6.10, 18)
 
 
-def proposed_slide(prs, results):
-    slide = add_slide(prs, f"Proposed forecasting algorithm: {results.proposed}")
-    line(slide, f"Lowest rolling-validation MAE among {len(results.ranking)} algorithms "
-         f"({results.picked.validation_mae_g_m2:.2f} g/m²).", 1.06, 23, True)
-    proposed = results.by_lead[results.by_lead["model"].eq(results.proposed)].set_index("horizon_days")
-    rival = results.by_lead[results.by_lead["model"].eq(results.strongest_test)].set_index("horizon_days")
-    rows = [(f"{h} days", f"{r.test_mae_g_m2:.1f}", f"{rival.loc[h, 'test_mae_g_m2']:.1f}",
-             f"{r.test_rmse_g_m2:.1f}", f"{rival.loc[h, 'test_rmse_g_m2']:.1f}")
-            for h, r in proposed.sort_index().iterrows()]
-    table(slide, ("Lead", "Proposed MAE", f"{results.strongest_test} MAE", "Proposed RMSE",
-                  f"{results.strongest_test} RMSE"), rows,
-          [1.50,2.75,2.35,2.75,2.55], 2.17, font=19)
-    line(slide, "Late-2526 test errors, g/m². Both models use YOLO counts alone.",
-         4.48, 19)
-    test = results.ranking.set_index("model").loc[results.strongest_test]
-    line(slide, f"{results.strongest_test} had the lowest average late-season test MAE "
-         f"({test.test_mae_g_m2:.2f} g/m²).", 5.44, 22, True)
-    line(slide, "Each test horizon covers two harvest dates.", 6.21, 19)
+def models_slide(prs, results, additional=False):
+    title = "Current fixed-validation results" if not additional else "Additional algorithm results"
+    slide = add_slide(prs, title)
+    line(slide, "Validation MAE averaged over 7, 14, and 21 days. Lower is better (g/m²).",
+         1.01, 21)
+    order = results.validation.sort_values(ROUNDNESS)
+    methods = order.iloc[7:] if additional else order.iloc[:7]
+    grouped_bars(slide, methods["model"].tolist(),
+                 {YOLO: methods[YOLO].tolist(), ROUNDNESS: methods[ROUNDNESS].tolist()},
+                 (BLUE, ORANGE), scale=124, step=30, height=4.55)
+    if additional:
+        line(slide, "These algorithms use the same fixed validation set as the main comparison.",
+             6.47, 19)
+    else:
+        line(slide, f"Proposed model: {results.winner} with YOLO counts and canopy roundness.",
+             6.47, 20, True)
 
 
-def date_errors_slide(prs, results):
-    slide = add_slide(prs, "Forecast error by harvest date")
-    line(slide, "Mean absolute error across test plots, in g/m².", 1.03, 21)
-    predictions = results.predictions
-    errors = predictions.assign(
-        absolute_error=(predictions["prediction_g_m2"] - predictions["yield_g_m2"]).abs(),
-    )
-    daily = errors.groupby(["horizon_days", "target_date", "model"])["absolute_error"].mean().unstack("model")
-    dates = [f"{h} d · {d:%b} {d.day}" for h, d in daily.index]
-    methods = (results.proposed, results.strongest_test)
-    series = {name: daily[name].tolist() for name in methods}
-    grouped_bars(slide, dates, series, (ORANGE, BLUE), scale=140, step=35)
-    line(slide, "The error changes by harvest date and forecast horizon.", 6.48, 20)
+def setup_slide(prs):
+    slide = add_slide(prs, "Fixed train and validation setup")
+    line(slide, "Training", 1.16, 24, True)
+    line(slide, "Use 2324 and earlier 2526 harvests recorded before February 9.", 1.73, 22)
+    line(slide, "Validation", 2.58, 24, True)
+    line(slide, "Hold out the February 9 and 16 scans. For each lead, fit once and evaluate the same pairs.",
+         3.15, 22, height=.93)
+    line(slide, "Inputs and units", 4.25, 24, True)
+    line(slide, "All algorithms use up to three YOLO scans. The feature test adds canopy roundness.",
+         4.82, 22)
+    line(slide, "Divide 2324 counts and harvest masses by two using 2526 as the 1 m² reference.",
+         5.49, 21)
+    line(slide, "Roundness describes projected canopy shape as 4π × mask area ÷ perimeter².",
+         6.20, 18)
+
+
+def other_splits_slide(prs, results):
+    slide = add_slide(prs, "Appendix · Other date splits")
+    line(slide, "These checks are reported separately from the main February validation.",
+         1.03, 21)
+    summary = results.split_summary()
+    names = (("January block", "January block"), ("2324 to 2526", "2324 → 2526"),
+             ("2526 to 2324", "2526 → 2324 (retrospective)"))
+    rows = [(label, f"{summary.loc[key, YOLO]:.2f}", f"{summary.loc[key, ROUNDNESS]:.2f}",
+             f"{summary.loc[key, 'delta_mae_g_m2']:+.2f}", f"{int(summary.loc[key, 'models_improved'])}/14")
+            for key, label in names]
+    table(slide, ("Split", f"{results.winner} YOLO", f"{results.winner} + roundness", "ΔMAE", "Models improved"),
+          rows, [3.17,2.10,2.65,1.45,2.53], 2.03, font=18)
+    line(slide, "MAE in g/m². The January check uses a separate fixed block of scan dates.",
+         4.56, 18)
+    line(slide, "Roundness lowered LSTM MAE in these checks. Effects varied across other algorithms.",
+         5.46, 21, True)
+    line(slide, "The splits reuse the same two seasons.", 6.30, 18)
 
 
 def build_slides(analysis, output):
-    results = Comparison(analysis)
+    results = FixedResults(analysis)
     prs = Presentation()
     prs.slide_width = Inches(13 + 1 / 3)
     prs.slide_height = Inches(7.5)
     cover = prs.slides.add_slide(prs.slide_layouts[6])
-    title = "Strawberry yield forecasting from YOLO counts"
+    title = "Canopy roundness and YOLO yield forecasting"
     prs.core_properties.title = title
     prs.core_properties.author = "Jing"
     textbox(cover, title, .65, 2.7, 12.0, .85, 36, centered=True)
     textbox(cover, "December 2, 2026", .65, 3.75, 12.0, .55, 21, centered=True)
     roundness_slide(prs, results)
-    comparison_slides(prs, results)
-    proposed_slide(prs, results)
-    date_errors_slide(prs, results)
+    correlation_slide(prs, results)
+    models_slide(prs, results)
+    setup_slide(prs)
+    other_splits_slide(prs, results)
+    models_slide(prs, results, additional=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     prs.save(output)
 

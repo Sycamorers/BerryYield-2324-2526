@@ -8,12 +8,12 @@ import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
 
-from .algorithm_comparison import METHODS, dated_folds, design, fit_predict, rank, validate_membership
-from .benchmark import META, sequence
+from .algorithm_comparison import INPUTS, METHODS, dated_folds, design, fit_predict, rank, validate_membership
+from .benchmark import META
 
 
 def with_roundness(frame):
-    return np.concatenate((design(frame), sequence(frame, ("roundness",))), axis=2)
+    return design(frame, (*INPUTS, "roundness"))
 
 
 def forecast_fold(job):

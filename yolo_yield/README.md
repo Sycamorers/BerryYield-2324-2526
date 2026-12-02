@@ -1,68 +1,63 @@
-# Strawberry yield forecasts from YOLO counts
+# Strawberry yield prediction from YOLO counts and canopy roundness
 
-The [revised scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
-compares 14 prediction algorithms using the same four YOLO stages, date
-splits, and training and test samples. Every input is derived from YOLO
-flower (FL), green (G), white (W), and pink (P) counts. The separate roundness
-feature trial produced a small and inconsistent change in MAE. The final
-comparison accordingly uses only the four count stages.
+The current report uses a single fixed split. Training includes 2324 and
+earlier 2526 harvests recorded before February 9, 2026. Validation uses
+the February 9 and 16 scans and the same target harvest pairs for all
+methods. The January block and both whole-season transfer directions are
+reported separately. The reverse transfer is retrospective.
 
-The 2526 layout is the 1 m² reference. The 2324 layout is twice that area,
-so 2324 counts and harvest masses are divided by two. Predictions are
-grams per square metre for one harvest. A scan is paired with a future
-measured harvest within ±2 days of the 7-, 14-, or 21-day lead.
+The 2526 layout is the 1 m² reference. The 2324 plots represent twice the
+area, so 2324 counts and harvest masses are halved. The targets are in
+g/m² per harvest at 7, 14, and 21 days. Each scan is matched to the
+nearest later recorded harvest within ±2 days of the intended lead.
 
-## Train the comparison and generate the report
+All algorithms use the same image-derived flower, green, white, and pink
+count histories. The paired feature test adds roundness. The correlation
+analysis reports Pearson r, Spearman rho, and Pearson r after centering
+predictors and yields within each harvest date and season. This uses the
+matched training and validation data from the fixed split.
 
-Use Python 3.11 from the repository root. The benchmark and roundness
-commands generate the dated sample and paired-feature inputs to the
-scientific comparison. The release already contains those inputs if you
-want to run only the model comparison or report generation.
+The proposed model is LSTM on YOLO counts and roundness. This
+configuration produced the lowest mean MAE on the current validation set.
+The count-only LSTM and the other algorithms provide matched comparisons.
+Each horizon has only two validation harvest dates. The separate split
+checks reuse the same two seasons.
+
+## Reproduce the fixed validation report
+
+Run in Python 3.11 from the repository root. The source files for both
+seasons are available in the checkout and companion dataset.
 
 ```bash
 python -m pip install -r yolo_yield/scientific_requirements.txt
-python -m yolo_yield.benchmark --out analysis/yolo_yield_20261202 --workers 8
-python -m yolo_yield.roundness --analysis analysis/yolo_yield_20261202
-python -m yolo_yield.algorithm_comparison train --analysis analysis/yolo_yield_20261202
-python -m yolo_yield.current_roundness --analysis analysis/yolo_yield_20261202
+python -m yolo_yield.fixed_validation --analysis analysis/yolo_yield_20261202 --workers 8
 python -m yolo_yield.scientific_report --analysis analysis/yolo_yield_20261202 --out report \
   --word-template /path/to/report-template.docx
 ```
 
-To regenerate only the slides, run:
+Regenerate the editable slides separately:
 
 ```bash
 python -m yolo_yield.meeting_slides --analysis analysis/yolo_yield_20261202 \
   --out report/BerryYield_Meeting_2026-12-02.pptx
 ```
 
-The ranking weights available validation scan dates equally within each
-horizon, then weights the three horizons equally. Only earlier measured
-harvests enter training. Test-model fits are frozen before 2026-02-09.
-Log-target ridge was selected across all three leads because it had the
-lowest pre-cutoff validation MAE. LSTM had the lowest observed late-season
-test MAE. The late test covers two target dates per horizon and the study
-uses two previously analyzed seasons.
-
-## Apply the proposed model
+## Run the proposed model
 
 ```bash
 python -m yolo_yield.algorithm_comparison predict \
-  --counts analysis/yolo_recount_2526/yolo_counts_2526.csv \
-  --models analysis/yolo_yield_20261202/algorithm_comparison/models \
+  --counts analysis/yolo_yield_20261202/fixed_validation/model_inputs.csv \
+  --models analysis/yolo_yield_20261202/fixed_validation/proposed_model \
   --out forecasts.csv
 ```
 
-Provide raw detector counts with columns `season,date,plot,FL,G,W,P`.
-Dates use YYYY-MM-DD. The season codes 2324 and 2526 select the two area
-normalizations. Inference uses the current scan and up to two previous
-valid scans for the plot. Optional `status` and `plant_count` fields
-are used for scan QC. The duplicate-track scan on 2026-02-23 is excluded
-under the 2526 layout. The CLI uses the latest bundles, refitted on all
-eligible labels. Add `--evaluation` to reproduce the pre-cutoff fits'
-predictions. Use model files from this project's trusted release.
+Provide raw detector columns `season,date,plot,FL,G,W,P,roundness` with
+dates in YYYY-MM-DD and dimensionless roundness between 0 and 1. The
+`season` codes 2324 and 2526 select the two area conversions. Provide up
+to two earlier valid scans per plot when they are available. Inference
+uses the latest bundles refitted on all eligible labeled data. Use
+`--evaluation` to load the fit used in the February validation. Load
+bundles supplied by this trusted release.
 
-The release also records both cross-season directions, rolling
-within-season fits, phase-specific diagnostics, predictions and fit
-membership. Analysis folders and scripts from the earlier reports
-document their historical protocols.
+The [published report, paired predictions, correlations, and model bundles](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
+are available from the companion data repository.

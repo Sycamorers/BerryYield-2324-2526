@@ -17,22 +17,14 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from openpyxl.styles import Font, PatternFill
 
-from .comparison_results import FixedResults
+from .comparison_results import FixedResults, HORIZONS, OTHER_SPLITS, ROUNDNESS, YOLO
 from .meeting_slides import build_slides
 
 TITLE = "Canopy roundness and YOLO strawberry yield forecasting"
 STEM = "BerryYield_Scientific_Report_2026-12-02"
 UNIT = "g/m²"
-INK, BLUE, ORANGE = "#173552", "#2C648C", "#BD6928"
-HORIZONS = (7, 14, 21)
-YOLO = "YOLO only"
-ROUNDNESS = "YOLO + roundness"
+INK = "#000000"
 FEATURES = ["Flower", "Green", "White", "Pink", "Roundness"]
-OTHER_SPLITS = {
-    "January block": "January fixed block",
-    "2324 to 2526": "2324 → 2526",
-    "2526 to 2324": "2526 → 2324 (retrospective)",
-}
 
 
 def fmt(value, digits=2):
@@ -54,13 +46,14 @@ def plot_roundness(results, path):
     data = results.roundness_leads
     fig, ax = plt.subplots(figsize=(8.8, 2.75), layout="constrained")
     x = np.arange(len(data))
-    for offset, var, color in ((-.18, YOLO, BLUE), (.18, ROUNDNESS, ORANGE)):
-        bars = ax.bar(x+offset, data[var], width=.32, color=color, label=var)
+    for offset, var, hatch in ((-.18, YOLO, ""), (.18, ROUNDNESS, "///")):
+        bars = ax.bar(x+offset, data[var], width=.32, facecolor="white", edgecolor=INK,
+                      hatch=hatch, label=var)
         ax.bar_label(bars, fmt="%.2f", padding=2, fontsize=8, color=INK)
     ax.set_xticks(x, [f"{lead} days" for lead in data["horizon_days"]])
     ax.set_ylabel(f"Validation MAE ({UNIT})")
     ax.set_ylim(0, 108)
-    ax.grid(axis="y", color="#E2EAF0")
+    ax.grid(axis="y", color="#dddddd")
     ax.legend(frameon=False, ncol=2, loc="upper right", fontsize=9)
     clean_axes(ax)
     save_figure(fig, path)
@@ -72,7 +65,7 @@ def plot_correlations(results, path):
     for i, (ax, (column, title)) in enumerate(zip(axes, columns)):
         p = results.validation_corr.pivot(index="feature", columns="horizon_days", values=column)
         p = p.reindex(index=FEATURES, columns=HORIZONS)
-        chart = ax.imshow(p.to_numpy(), cmap="RdBu_r", vmin=-.65, vmax=.65, aspect="auto")
+        chart = ax.imshow(np.abs(p.to_numpy()), cmap="Greys", vmin=0, vmax=.7, aspect="auto")
         ax.set_xticks(np.arange(len(HORIZONS)), [f"{h} days" for h in HORIZONS])
         ax.set_yticks(np.arange(len(FEATURES)), FEATURES)
         ax.tick_params(length=0, labelsize=9, labelleft=i == 0)
@@ -81,24 +74,30 @@ def plot_correlations(results, path):
                 ax.text(x, y, f"{value:+.2f}", ha="center", va="center", fontsize=9,
                         color="white" if abs(value) > .42 else INK)
         ax.set_title(title, fontsize=11, loc="left", fontweight="bold")
-    fig.colorbar(chart, ax=axes, shrink=.8, label="Correlation")
+    fig.colorbar(chart, ax=axes, shrink=.8, label="Absolute correlation |r|")
     save_figure(fig, path)
 
 
 def plot_models(results, path):
-    d = results.validation.sort_values(ROUNDNESS)
-    labels = [f"{m} ★" if m == results.winner else m for m in d["model"]]
-    y = np.arange(len(d))
-    fig, ax = plt.subplots(figsize=(9.1, 5.0), layout="constrained")
-    ax.barh(y-.18, d[YOLO], height=.32, color=BLUE, label=YOLO)
-    ax.barh(y+.18, d[ROUNDNESS], height=.32, color=ORANGE, label=ROUNDNESS)
-    ax.set_yticks(y, labels)
-    ax.invert_yaxis()
-    ax.set_xlim(0, max(d[YOLO].max(), d[ROUNDNESS].max()) * 1.28)
-    ax.set_xlabel(f"Mean validation MAE ({UNIT})")
-    ax.grid(axis="x", color="#E2EAF0")
-    ax.legend(frameon=False, loc="lower right", fontsize=9)
-    clean_axes(ax)
+    scores = results.validation_by_lead
+    models = [f"{m} ★" if m == results.winner else m for m in scores.index]
+    y = np.arange(len(scores))
+    fig, axes = plt.subplots(1, len(HORIZONS), sharey=True, figsize=(9.2, 5.0), layout="constrained")
+    for ax, h in zip(axes, HORIZONS):
+        a, b = scores[h][YOLO], scores[h][ROUNDNESS]
+        ax.hlines(y, a, b, color="#999999", linewidth=.8)
+        ax.scatter(a, y, marker="o", facecolors="white", edgecolors=INK, s=18, label=YOLO)
+        ax.scatter(b, y, marker="D", color=INK, s=10, label=ROUNDNESS)
+        ax.set_title(f"{h} days")
+        ax.set_xlim(55, 115)
+        ax.set_xticks([60, 75, 90, 105])
+        ax.set_xlabel(f"MAE ({UNIT})")
+        ax.grid(axis="x", color="#dddddd")
+        clean_axes(ax)
+    axes[0].set_yticks(y, models)
+    axes[0].invert_yaxis()
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=8, loc="outside lower center", ncol=2)
     save_figure(fig, path)
 
 
@@ -178,9 +177,10 @@ class Report:
             for ci, (cell, value) in enumerate(zip(row.cells, values)):
                 if sizes:
                     cell.width = Inches(sizes[ci])
-                shade = OxmlElement("w:shd")
-                shade.set(qn("w:fill"), "DDE9F2" if not index else ("F1F5F8" if index % 2 else "FFFFFF"))
-                cell._tc.get_or_add_tcPr().append(shade)
+                if not index:
+                    shade = OxmlElement("w:shd")
+                    shade.set(qn("w:fill"), "EDEDED")
+                    cell._tc.get_or_add_tcPr().append(shade)
                 p = cell.paragraphs[0]
                 p.alignment = WD_ALIGN_PARAGRAPH.LEFT if ci == 0 else WD_ALIGN_PARAGRAPH.CENTER
                 p.paragraph_format.space_before = Pt(2)
@@ -194,21 +194,18 @@ class Report:
 
 def build_report(template, destination, results, figures):
     r = Report(template)
-    selected = results.best
-    summary = results.split_summary()
-    main = summary.loc[results.main]
     winner = results.winner
+    leads = results.roundness_leads.set_index("horizon_days")
     r.heading(TITLE)
     r.heading("Abstract")
     r.body("The primary question was whether adding canopy roundness improves yield prediction "
            "from YOLO stage counts. We compared four YOLO stage counts with the same counts plus "
            "roundness on one fixed training and validation split. The same 14 algorithms, dates, "
            "and plot–harvest pairs were used for both feature sets.")
-    r.body(f"{winner} had the lowest mean validation MAE with either feature set. Adding roundness "
-           f"reduced its mean MAE from {selected[YOLO]:.2f} to {selected[ROUNDNESS]:.2f} {UNIT}. "
-           f"The median improvement across algorithms was {abs(main.median_delta):.2f} {UNIT}. "
-           "The reductions describe this validation split and should be interpreted with its "
-           "limited harvest-date coverage.")
+    errors = ", ".join(fmt(leads.loc[h, ROUNDNESS]) for h in HORIZONS)
+    r.body(f"With roundness, {winner} validation MAE was {errors} {UNIT} at 7, 14, and 21 days, "
+           "respectively. Adding roundness lowered its MAE at all three lead times. "
+           "Each lead covers two harvest dates.")
     corr14 = results.validation_corr.query("feature == 'Roundness' and horizon_days == 14").iloc[0]
     r.body(f"Roundness was negatively correlated with later observed yield on the validation set, "
            f"with its largest absolute Pearson correlation at 14 days (r = {corr14.pearson_r:+.2f}). "
@@ -254,16 +251,11 @@ def build_report(template, destination, results, figures):
             for h, off, on, delta in results.roundness_leads[
                 ["horizon_days", YOLO, ROUNDNESS, "delta_mae_g_m2"]
             ].itertuples(index=False, name=None)]
-    rows.append(("Lead mean", fmt(selected[YOLO]), fmt(selected[ROUNDNESS]),
-                 f"{selected['delta_mae_g_m2']:+.2f}"))
     r.caption(f"Table 2. Paired {winner} validation MAE in {UNIT}. Negative ΔMAE favors roundness.")
     r.table(("Lead", "YOLO only", "YOLO + roundness", "ΔMAE"), rows, [1.3,1.65,2.15,1.4])
-    r.body(f"The {winner} mean improvement was {abs(selected['delta_mae_g_m2']):.2f} {UNIT} "
-           f"({abs(selected['delta_mae_g_m2'])/selected[YOLO]*100:.1f}%). The mean MAE decreased in "
-           f"{int(main.models_improved)} of {len(results.validation)} algorithms on the February "
-           "split. Predictions share only two harvest dates per lead, so method wins and plot pairs "
-           "are descriptive and represent limited independent date evidence. See the appendix for "
-           "the same feature comparison under other date splits.")
+    r.body("The largest reduction for LSTM occurred at 7 days. Predictions share only two harvest "
+           "dates per lead, which limits the independent evidence. See the appendix for the same "
+           "feature comparison under other date splits.")
 
     r.page("3. Correlation with future yield")
     r.body("Current-scan area-normalized YOLO stage counts and canopy roundness were correlated "
@@ -300,21 +292,19 @@ def build_report(template, destination, results, figures):
            "receive it as a sequence, and predictions average fixed seeds 42, 123, and 2026. "
            "All fits are made once per method, feature set, and lead for this validation split. "
            "The LSTM uses one recurrent layer with 16 hidden units, AdamW, and 80 training epochs.")
-    r.figure(figures["models"], "Figure 3. Fixed validation model comparison. The star marks the "
-             "proposed model. Mean MAE gives 7, 14, and 21 days equal weight.")
-    r.body(f"We propose {winner} with YOLO stage counts and roundness. It produced the lowest "
-           f"mean validation MAE among the compared fits ({selected[ROUNDNESS]:.2f} {UNIT}). "
-           "Choosing on this validation set provides a current benchmark. These outcomes "
-           "share seasons and dates across comparisons, and an independent season is needed "
-           "to establish the size of the benefit for future data.")
+    r.figure(figures["models"], "Figure 3. Validation MAE for each prediction lead. Open circles "
+             "indicate YOLO alone. Solid diamonds indicate YOLO with roundness. The star marks the proposed model.")
+    r.body(f"We propose {winner} with YOLO stage counts and roundness. It led the roundness comparison "
+           "at 7 and 21 days. Tweedie had the lowest 14-day MAE on this validation set. "
+           "An independent season is needed to establish performance on future data.")
 
     r.page("4.1 Complete validation scores and proposed model")
-    order = results.validation.sort_values(ROUNDNESS)
-    r.caption(f"Table 4. All prediction algorithms on the fixed validation set. Errors are mean MAE in {UNIT}.")
-    r.table(("Algorithm", "YOLO only", "YOLO + roundness", "ΔMAE"),
-            [(m, fmt(off), fmt(on), f"{delta:+.2f}") for m, off, on, delta
-             in order[["model", YOLO, ROUNDNESS, "delta_mae_g_m2"]].itertuples(index=False, name=None)],
-            [2.15,1.40,1.70,1.25], font=9.3)
+    r.caption(f"Table 4. Fixed validation MAE by algorithm and lead ({UNIT}). +R adds roundness.")
+    values = results.validation_by_lead
+    headers = ("Algorithm", *(label for h in HORIZONS for label in (f"{h} d YOLO", f"{h} d +R")))
+    r.table(headers, [(model, *(fmt(v) for v in scores))
+                      for model, scores in zip(values.index, values.to_numpy())],
+            [1.6, *([.8167] * 6)], font=9)
     metrics = results.metrics[results.metrics["split"].eq(results.main)
                               & results.metrics["model"].eq(winner)
                               & results.metrics["features"].eq(ROUNDNESS)]
@@ -332,17 +322,14 @@ def build_report(template, destination, results, figures):
            "The January block trains on harvests before January 12 and validates on eligible "
            "scans dated January 12–26. Whole-season transfer uses one season for training and the "
            "other for validation. The 2526 → 2324 direction is a retrospective distribution check.")
-    rows = [(label, fmt(summary.loc[key, YOLO]), fmt(summary.loc[key, ROUNDNESS]),
-             f"{summary.loc[key, 'delta_mae_g_m2']:+.2f}",
-             f"{int(summary.loc[key, 'models_improved'])}/{len(results.validation)}") for key, label in OTHER_SPLITS.items()]
-    r.caption(f"Table A1. Mean {winner} MAE across horizons ({UNIT}) for the separate date splits.")
-    r.table(("Split", "YOLO only", "YOLO + roundness", "ΔMAE", "Models improved"), rows,
-            [1.86,1.05,1.43,.78,1.38], font=9)
-    r.body(f"Roundness reduced {winner} mean MAE in these checks. Across all algorithms, the "
-           "reverse direction showed the most variable effect, with a positive median change "
-           f"of {summary.loc['2526 to 2324', 'median_delta']:.2f} {UNIT}. "
-           "These splits reuse the same two seasons. They help describe sensitivity to how the "
-           "data are divided and do not provide an independent season evaluation.")
+    other = results.roundness_by_split
+    rows = [(label, *(f"{fmt(other.loc[(key,h),YOLO])} → {fmt(other.loc[(key,h),ROUNDNESS])}"
+                      for h in HORIZONS)) for key, label in OTHER_SPLITS.items()]
+    r.caption(f"Table A1. {winner} MAE at each lead ({UNIT}), from YOLO only to YOLO + roundness.")
+    r.table(("Split", "7 days", "14 days", "21 days"), rows, [2.28,1.40,1.40,1.42], font=9)
+    r.body("In the January block, MAE fell at 7 and 14 days and rose at 21 days. "
+           "In the retrospective transfer, 7-day MAE rose. These partitions reuse the same two seasons "
+           "and describe sensitivity to how the data are divided.")
     r.body("The release includes normalized sources, paired prediction errors, fold membership, "
            "the results table, and fixed-validation correlation outputs. Use the evaluation "
            "bundles to reproduce reported predictions. The latest bundles refit the same "
@@ -353,13 +340,15 @@ def build_report(template, destination, results, figures):
 def workbook(results, path):
     sources = {
         "Validation comparisons": None, "Paired MAE by lead": "paired_mae",
-        "All algorithm metrics": "metrics", "Means by split": "mean_metrics",
+        "All algorithm metrics": "metrics",
         "Feature correlations": "correlations", "Harvest date errors": "mae_by_harvest_date",
         "Train and validation IDs": "split_audit",
     }
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        wide = results.validation_by_lead.copy()
+        wide.columns = [f"{lead} d {features}" for lead, features in wide.columns]
         for name, file in sources.items():
-            data = results.validation.sort_values(ROUNDNESS) if file is None else results.read(file)
+            data = wide.reset_index() if file is None else results.read(file)
             data.to_excel(writer, sheet_name=name, index=False)
         for sheet in writer.book.worksheets:
             sheet.freeze_panes = "B2"
@@ -367,7 +356,7 @@ def workbook(results, path):
             for cells in sheet.columns:
                 first = cells[0]
                 first.font = Font(bold=True, color="FFFFFF")
-                first.fill = PatternFill("solid", fgColor="2C648C")
+                first.fill = PatternFill("solid", fgColor="000000")
                 width = max(len(str(c.value or "")) for c in cells[:50])
                 sheet.column_dimensions[first.column_letter].width = min(42, max(13, width + 2))
 

@@ -18,7 +18,8 @@ predictors and yields within each harvest date and season. This uses the
 matched training and validation data from the fixed split.
 
 The proposed model is LSTM on YOLO counts and roundness. This
-configuration produced the lowest mean MAE on the current validation set.
+configuration led the roundness comparison at 7 and 21 days. Results
+are reported for each forecast lead.
 The count-only LSTM and the other algorithms provide matched comparisons.
 Each horizon has only two validation harvest dates. The separate split
 checks reuse the same two seasons.

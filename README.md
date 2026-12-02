@@ -12,8 +12,8 @@ Targets and forecast errors use g/m² for one harvest. The 2324 counts and
 harvest masses are halved using 2526 as the 1 m² reference.
 
 The proposed method is **LSTM with YOLO counts and canopy roundness**. Its
-mean validation MAE was 77.97 g/m², versus 79.18 g/m² for LSTM with YOLO
-counts alone. The other date splits are reported separately. The
+validation MAE was 78.03, 75.69, and 80.19 g/m² at 7, 14, and 21 days,
+respectively. The other date splits are reported separately. The
 [scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
 contains the report, slides, workbook, comparison data, and fitted bundles.
 

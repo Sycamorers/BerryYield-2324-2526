@@ -17,6 +17,18 @@ respectively. The other date splits are reported separately. The
 [scientific release](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261202)
 contains the report, slides, workbook, comparison data, and fitted bundles.
 
+## Archived November 25 and December 1 forecasts
+
+The November 25 YOLO-only and roundness experiments are preserved in
+[`reports/yolo_only_20261125/`](reports/yolo_only_20261125/). Their original
+predictions, fit audits, trained bundles, report files and presentation are
+in the [companion dataset](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/reports/yolo_only_20261125).
+The [November 25 English delivery](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/2026-11-25_English_Report_and_PPT)
+and [December 1 YOLO yield analysis](https://huggingface.co/datasets/Sycamorers/BerryYield-2324-2526/tree/main/analysis/yolo_yield_20261201)
+are retained separately from the December 2 fixed-validation release.
+The December 2 release includes both count-only and roundness model bundles,
+including the evaluation and deployment fits where generated.
+
 ## November 2026 canopy and count study
 
 The earlier report used FL, G, W, P, canopy size, and roundness and selected
